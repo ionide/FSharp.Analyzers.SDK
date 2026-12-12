@@ -360,13 +360,17 @@ let main argv =
                 | projects, scripts ->
                     let scriptOptions = loadScripts logger toolsPath checker defines scripts
 
-                    for projPath in projects do
-                        if not (File.Exists(projPath)) then
-                            logger.LogError(
-                                "Invalid `--project` argument. File does not exist: '{projPath}'",
-                                projPath
-                            )
+                    let projects =
+                        match resolveProjectPaths cwd projects with
+                        | Ok paths -> paths
+                        | Error unmatched ->
+                            for path in unmatched do
+                                logger.LogError(
+                                    "Invalid `--project` argument. It matches no project file: '{projPath}'",
+                                    path
+                                )
 
+                            factory.Dispose()
                             exit (int ExitErrorCodes.InvalidProjectArguments)
 
                     async {

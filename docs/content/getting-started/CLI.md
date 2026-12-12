@@ -16,6 +16,14 @@ dotnet fsharp-analyzers --project ./YourProject.fsproj --analyzers-path ./path/t
 
 ⚠️ If you don't provide the `--analyzers-path` argument, it will default to `packages/analyzers`. If you are using Paket with a group called `analyzers`, this default path should work for you.
 
+To analyze several projects without listing every path, quote the glob so the CLI receives it unchanged.
+
+```shell
+dotnet fsharp-analyzers --project "./src/**/*.fsproj" --analyzers-path ./path/to/analyzers/directory
+```
+
+You can combine paths and patterns and repeat `--project`. Patterns select `.fsproj` files. Overlapping matches are analyzed once. If any argument matches no project, the CLI reports it and exits with code 21.
+
 ## Overriding Severities
 
 The `--treat-as-info`, `--treat-as-hint`, `--treat-as-warning` and `--treat-as-error` arguments change the severity of analyzer messages, regardless of the severity the analyzer reported.

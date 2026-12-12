@@ -136,6 +136,59 @@ let readFscArgsFromFile (logger: ILogger) (filePath: string) : string =
 
     args
 
+/// Keep the first occurrence of each file, or report every argument that did not match.
+let private resolvePaths (resolve: string -> string list) (paths: string list) =
+    let resolved =
+        paths
+        |> List.map (fun path -> path, resolve path)
+
+    match
+        resolved
+        |> List.filter (snd >> List.isEmpty)
+        |> List.map fst
+    with
+    | [] ->
+        resolved
+        |> List.collect snd
+        |> List.distinct
+        |> Ok
+    | unmatched -> Error unmatched
+
+/// <summary>Expand project globs, giving existing literal paths such as App[1].fsproj precedence.</summary>
+let resolveProjectPaths (cwd: DirectoryInfo) (paths: string list) =
+    let wildcards = "*?[{".ToCharArray()
+
+    let resolve (path: string) =
+        let literal = Path.Combine(cwd.FullName, path)
+        let wildcard = path.IndexOfAny wildcards
+
+        if File.Exists literal then
+            [ Path.GetFullPath literal ]
+        elif wildcard < 0 then
+            []
+        else
+            // Keep the literal prefix (including a drive or ../) outside the glob.
+            let path = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+
+            let start =
+                path.LastIndexOf(Path.DirectorySeparatorChar, wildcard)
+                + 1
+
+            let root = DirectoryInfo(Path.Combine(cwd.FullName, path.Substring(0, start)))
+
+            try
+                root.GlobFiles(path.Substring start)
+                |> Seq.filter (fun file ->
+                    file.Extension.Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
+                )
+                |> Seq.map (fun file -> file.FullName)
+                |> Seq.sort
+                |> Seq.toList
+            with :? GlobPatternException ->
+                []
+
+    resolvePaths resolve paths
+
 /// <summary>Resolves `--script` arguments, which may be globs, to absolute file paths.</summary>
 /// <returns>Each matched path once, or the arguments that match no file.</returns>
 let resolveScriptPaths
@@ -165,21 +218,7 @@ let resolveScriptPaths
         |> Seq.map (fun file -> file.FullName)
         |> Seq.toList
 
-    let resolved =
-        scriptGlobs
-        |> List.map (fun scriptGlob -> scriptGlob, resolve scriptGlob)
-
-    match
-        resolved
-        |> List.filter (snd >> List.isEmpty)
-        |> List.map fst
-    with
-    | [] ->
-        resolved
-        |> List.collect snd
-        |> List.distinct
-        |> Ok
-    | unmatched -> Error unmatched
+    resolvePaths resolve scriptGlobs
 
 /// <summary>
 /// Locates the assembly that gives a script its <c>fsi</c> object (<c>fsi.CommandLineArgs</c>, <c>fsi.EventLoop</c>, ...).

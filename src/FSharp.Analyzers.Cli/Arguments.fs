@@ -41,7 +41,7 @@ type Arguments =
         member s.Usage =
             match s with
             | Project _ ->
-                "List of paths to your .fsproj file. Cannot be combined with `--fsc-args`."
+                "List of paths to your .fsproj files. Supports globs. Each path or glob must match at least one project. Cannot be combined with `--fsc-args`."
             | Script _ ->
                 "List of paths to your .fsx file. Supports globs. Each path or glob must match at least one file. Cannot be combined with `--fsc-args`."
             | Define _ ->

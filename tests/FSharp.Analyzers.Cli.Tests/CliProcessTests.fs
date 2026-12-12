@@ -82,6 +82,72 @@ let empty: Analyzer<CliContext> = fun _ -> async { return [] }
     analyzersDir
 
 [<Test>]
+let ``project globs select only F# projects and keep overlapping matches once`` () =
+    withFolder (fun folder ->
+        let cwd = DirectoryInfo folder
+        let src = cwd.CreateSubdirectory "src"
+        let first = Path.Combine(src.FullName, "App[1].fsproj")
+        let second = Path.Combine(src.FullName, "App1.fsproj")
+
+        for file in
+            [
+                first
+                second
+                Path.Combine(src.FullName, "Library.fs")
+            ] do
+            File.WriteAllText(file, "")
+
+        let paths =
+            [
+                "./src/App[1].fsproj"
+                "./src/**/App1.*"
+                Path.Combine(src.FullName, "*")
+            ]
+
+        let actual = ProjectLoading.resolveProjectPaths cwd paths
+
+        Assert.That(
+            actual,
+            Is.EqualTo(
+                Ok
+                    [
+                        first
+                        second
+                    ]
+                : Result<string list, string list>
+            )
+        )
+    )
+
+[<Test>]
+let ``a project glob resolves before reporting an unmatched argument`` () =
+    withFolder (fun folder ->
+        File.WriteAllText(Path.Combine(folder, "example.fsproj"), "<Project />")
+        let analyzers = compileAnalyzer folder
+        let pattern = Path.Combine(folder, "*.fsproj")
+
+        let code, output =
+            runCli
+                [
+                    "--analyzers-path"
+                    analyzers
+                    "--project"
+                    pattern
+                    "--project"
+                    Path.Combine(folder, "missing*.fsproj")
+                ]
+
+        Assert.That(
+            code &&& 0xFF,
+            Is.EqualTo(exitCodeOf ExitErrorCodes.InvalidProjectArguments),
+            output
+        )
+
+        Assert.That(output, Does.Contain "missing*.fsproj")
+        Assert.That(output, Does.Not.Contain pattern)
+    )
+
+[<Test>]
 let ``a script value that matches no file stops the run with code 20`` () =
     withFolder (fun folder ->
         let script = writeScript folder "let x = 1\n"
