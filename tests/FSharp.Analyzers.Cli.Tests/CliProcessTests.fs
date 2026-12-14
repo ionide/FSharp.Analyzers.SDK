@@ -82,6 +82,124 @@ let empty: Analyzer<CliContext> = fun _ -> async { return [] }
     analyzersDir
 
 [<Test>]
+let ``project globs select only F# projects and keep overlapping matches once`` () =
+    withFolder (fun folder ->
+        let cwd = DirectoryInfo folder
+        let src = cwd.CreateSubdirectory "src"
+        let first = Path.Combine(src.FullName, "App[1].fsproj")
+        let second = Path.Combine(src.FullName, "App1.fsproj")
+
+        for file in
+            [
+                first
+                second
+                Path.Combine(src.FullName, "Library.fs")
+            ] do
+            File.WriteAllText(file, "")
+
+        let paths =
+            [
+                "./src/App[1].fsproj"
+                "./src/**/App1.*"
+                Path.Combine(src.FullName, "*")
+            ]
+
+        let actual = ProjectLoading.resolveProjectPaths cwd paths
+
+        Assert.That(
+            actual,
+            Is.EqualTo(
+                Ok
+                    [
+                        first
+                        second
+                    ]
+                : Result<string list, ProjectLoading.ProjectPathError list>
+            )
+        )
+    )
+
+[<Test>]
+let ``a project glob can select alternatives in braces`` () =
+    withFolder (fun folder ->
+        for name in
+            [
+                "App"
+                "Library"
+                "Tests"
+            ] do
+            File.WriteAllText(Path.Combine(folder, name + ".fsproj"), "")
+
+        let actual =
+            ProjectLoading.resolveProjectPaths (DirectoryInfo folder) [ "{App,Tests}.fsproj" ]
+            |> Result.map (List.map Path.GetFileName)
+
+        Assert.That(
+            actual,
+            Is.EqualTo(
+                Ok
+                    [
+                        "App.fsproj"
+                        "Tests.fsproj"
+                    ]
+                : Result<string list, ProjectLoading.ProjectPathError list>
+            )
+        )
+    )
+
+[<Test>]
+let ``an invalid project glob reports the pattern error before loading analyzers`` () =
+    withFolder (fun folder ->
+        let pattern = Path.Combine(folder, "{App,Tests.fsproj")
+
+        let code, output =
+            runCli
+                [
+                    "--analyzers-path"
+                    folder
+                    "--project"
+                    pattern
+                ]
+
+        Assert.That(
+            code &&& 0xFF,
+            Is.EqualTo(exitCodeOf ExitErrorCodes.InvalidProjectArguments),
+            output
+        )
+
+        Assert.That(output, Does.Contain "Invalid project pattern")
+        Assert.That(output, Does.Contain pattern)
+        Assert.That(output, Does.Not.Contain "matches no project file")
+    )
+
+[<Test>]
+let ``a project glob resolves before reporting an unmatched argument`` () =
+    withFolder (fun folder ->
+        File.WriteAllText(Path.Combine(folder, "example.fsproj"), "<Project />")
+        let pattern = Path.Combine(folder, "*.fsproj")
+
+        let code, output =
+            runCli
+                [
+                    "--analyzers-path"
+                    folder
+                    "--project"
+                    pattern
+                    "--project"
+                    Path.Combine(folder, "missing*.fsproj")
+                ]
+
+        Assert.That(
+            code &&& 0xFF,
+            Is.EqualTo(exitCodeOf ExitErrorCodes.InvalidProjectArguments),
+            output
+        )
+
+        Assert.That(output, Does.Contain "missing*.fsproj")
+        Assert.That(output, Does.Not.Contain pattern)
+    )
+
+[<Test>]
 let ``a script value that matches no file stops the run with code 20`` () =
     withFolder (fun folder ->
         let script = writeScript folder "let x = 1\n"

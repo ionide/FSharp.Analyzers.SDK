@@ -136,6 +136,73 @@ let readFscArgsFromFile (logger: ILogger) (filePath: string) : string =
 
     args
 
+let private requireMatch error =
+    function
+    | [] -> Error error
+    | files -> Ok files
+
+/// Keep the first occurrence of each file, or report every argument that failed.
+let private resolvePaths (resolve: string -> Result<string list, 'error>) paths =
+    let resolved = List.map resolve paths
+
+    let errors =
+        resolved
+        |> List.choose (
+            function
+            | Error error -> Some error
+            | Ok _ -> None
+        )
+
+    match errors with
+    | [] ->
+        resolved
+        |> List.choose Result.toOption
+        |> List.concat
+        |> List.distinct
+        |> Ok
+    | _ -> Error errors
+
+type ProjectPathError =
+    | UnmatchedProject of path: string
+    | InvalidProjectPattern of path: string * message: string
+
+/// <summary>Expand project globs, giving existing literal paths such as App[1].fsproj precedence.</summary>
+let resolveProjectPaths (cwd: DirectoryInfo) (paths: string list) =
+    let wildcards = "*?[{".ToCharArray()
+
+    let resolve (path: string) =
+        let literal = Path.Combine(cwd.FullName, path)
+        let wildcard = path.IndexOfAny wildcards
+
+        if File.Exists literal then
+            Ok [ Path.GetFullPath literal ]
+        elif wildcard < 0 then
+            Error(UnmatchedProject path)
+        else
+            // Keep the literal prefix (including a drive or ../) outside the glob.
+            let normalized =
+                path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+
+            let start =
+                normalized.LastIndexOf(Path.DirectorySeparatorChar, wildcard)
+                + 1
+
+            let root = DirectoryInfo(Path.Combine(cwd.FullName, normalized.Substring(0, start)))
+
+            try
+                root.GlobFiles(normalized.Substring start)
+                |> Seq.filter (fun file ->
+                    file.Extension.Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
+                )
+                |> Seq.map (fun file -> file.FullName)
+                |> Seq.sort
+                |> Seq.toList
+                |> requireMatch (UnmatchedProject path)
+            with :? GlobPatternException as ex ->
+                Error(InvalidProjectPattern(path, ex.Message))
+
+    resolvePaths resolve paths
+
 /// <summary>Resolves `--script` arguments, which may be globs, to absolute file paths.</summary>
 /// <returns>Each matched path once, or the arguments that match no file.</returns>
 let resolveScriptPaths
@@ -147,7 +214,9 @@ let resolveScriptPaths
         path.StartsWith("./")
         || path.StartsWith(".\\")
 
-    let resolve (scriptGlob: string) =
+    let resolve (path: string) =
+        let scriptGlob = path
+
         let root, scriptGlob =
             if Path.IsPathRooted scriptGlob then
                 // Glob can't handle absolute paths, so we need to make sure the scriptGlob is a relative path
@@ -164,22 +233,9 @@ let resolveScriptPaths
         root.GlobFiles scriptGlob
         |> Seq.map (fun file -> file.FullName)
         |> Seq.toList
+        |> requireMatch path
 
-    let resolved =
-        scriptGlobs
-        |> List.map (fun scriptGlob -> scriptGlob, resolve scriptGlob)
-
-    match
-        resolved
-        |> List.filter (snd >> List.isEmpty)
-        |> List.map fst
-    with
-    | [] ->
-        resolved
-        |> List.collect snd
-        |> List.distinct
-        |> Ok
-    | unmatched -> Error unmatched
+    resolvePaths resolve scriptGlobs
 
 /// <summary>
 /// Locates the assembly that gives a script its <c>fsi</c> object (<c>fsi.CommandLineArgs</c>, <c>fsi.EventLoop</c>, ...).

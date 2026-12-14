@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.1] - 2026-12-14
+
+### Added
+
+- [`--project` accepts globs](https://github.com/ionide/FSharp.Analyzers.SDK/issues/219). Quote the pattern so the CLI receives it unchanged, for example `--project "./src/**/*.fsproj"`. This avoids the Windows command-line length limit when a repo has many projects. Patterns select `.fsproj` files, an existing file whose name contains glob characters (such as `App[1].fsproj`) is taken literally, and overlapping matches are analyzed once. Every `--project` argument is now checked before analyzers load: an argument that matches no project, or a malformed pattern, is reported and the CLI exits with code 21.
+
 ## [0.43.0] - 2026-11-16
 
 ### Changed

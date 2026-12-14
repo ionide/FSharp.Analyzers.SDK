@@ -134,8 +134,6 @@ let main argv =
         factory.Dispose() // Flush any logs https://github.com/dotnet/extensions/issues/2395
         exit (int ExitErrorCodes.AnalyzerListedMultipleTimesInTreatAsSeverity)
 
-    let projOpts = getAllResults <@ Project @>
-
     let fscArgs = results.TryGetResult <@ FSC_Args @>
     let fscArgsFile = results.TryGetResult <@ FSC_Args_File @>
 
@@ -172,6 +170,27 @@ let main argv =
 
             factory.Dispose() // Flush any logs https://github.com/dotnet/extensions/issues/2395
             exit (int ExitErrorCodes.InvalidScriptArguments)
+
+    let projects =
+        match resolveProjectPaths cwd (getAllResults <@ Project @>) with
+        | Ok paths -> paths
+        | Error errors ->
+            for error in errors do
+                match error with
+                | UnmatchedProject path ->
+                    logger.LogError(
+                        "Invalid `--project` argument. It matches no project file: '{projPath}'",
+                        path
+                    )
+                | InvalidProjectPattern(path, message) ->
+                    logger.LogError(
+                        "Invalid project pattern for `--project` '{projPath}': {reason}",
+                        path,
+                        message
+                    )
+
+            factory.Dispose()
+            exit (int ExitErrorCodes.InvalidProjectArguments)
 
     let defines =
         match Arguments.defines results with
@@ -335,7 +354,7 @@ let main argv =
         else
             match fscArgs with
             | Some _ when
-                projOpts
+                projects
                 |> List.isEmpty
                 |> not
                 ->
@@ -350,7 +369,7 @@ let main argv =
                 |> List.singleton
                 |> Some
             | None ->
-                match projOpts, scripts with
+                match projects, scripts with
                 | [], [] ->
                     logger.LogError(
                         "No projects or scripts were specified. Use `--project` or `--script` to specify them."
@@ -359,15 +378,6 @@ let main argv =
                     exit (int ExitErrorCodes.EmptyFscArgs)
                 | projects, scripts ->
                     let scriptOptions = loadScripts logger toolsPath checker defines scripts
-
-                    for projPath in projects do
-                        if not (File.Exists(projPath)) then
-                            logger.LogError(
-                                "Invalid `--project` argument. File does not exist: '{projPath}'",
-                                projPath
-                            )
-
-                            exit (int ExitErrorCodes.InvalidProjectArguments)
 
                     async {
                         let! scriptOptions =
