@@ -22,7 +22,7 @@ To analyze several projects without listing every path, quote the glob so the CL
 dotnet fsharp-analyzers --project "./src/**/*.fsproj" --analyzers-path ./path/to/analyzers/directory
 ```
 
-You can combine paths and patterns and repeat `--project`. Patterns select `.fsproj` files. Overlapping matches are analyzed once. If any argument matches no project, the CLI reports it and exits with code 21.
+You can combine paths and patterns and repeat `--project`. Patterns select `.fsproj` files. Overlapping matches are analyzed once. For example, `"{App,Tests}.fsproj"` selects `App.fsproj` and `Tests.fsproj`. Before loading analyzers, the CLI reports invalid patterns and arguments that match no project and exits with code 21 if either occurs.
 
 ## Overriding Severities
 
